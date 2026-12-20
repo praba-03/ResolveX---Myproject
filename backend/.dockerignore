@@ -1,0 +1,5 @@
+target/
+*.ps1
+startup-error.txt
+.env
+*.log
