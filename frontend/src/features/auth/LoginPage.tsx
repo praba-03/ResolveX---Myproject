@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+﻿import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import api from '../../services/api'
@@ -32,7 +32,7 @@ function LoginPage() {
         password,
       })
       storeToken(response.data.token)
-      navigate('/', { replace: true })
+      navigate('/dashboard', { replace: true })
     } catch (requestError) {
       if (isAxiosError<ErrorResponse>(requestError)) {
         setError(
@@ -133,3 +133,4 @@ function LoginPage() {
 }
 
 export default LoginPage
+

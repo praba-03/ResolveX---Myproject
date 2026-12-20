@@ -1,5 +1,4 @@
-
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+﻿import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import MainLayout from '../components/layout/MainLayout'
 import ProtectedRoute from '../components/ProtectedRoute'
 import LoginPage from '../features/auth/LoginPage'
@@ -12,26 +11,23 @@ import UsersPage from '../features/users/UsersPage'
 import TeamsPage from '../features/teams/TeamsPage'
 import ReportsPage from '../features/reports/ReportsPage'
 import AboutPage from '../pages/AboutPage'
+import WelcomePage from '../pages/WelcomePage'
 
 function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<WelcomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
 
         <Route element={<ProtectedRoute />}>
           <Route element={<MainLayout />}>
-            <Route path="/" element={<DashboardPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/incidents" element={<IncidentListPage />} />
             <Route path="/incidents/:id" element={<IncidentDetailsPage />} />
 
-            <Route
-              element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'USER']} />
-              }
-            >
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'USER']} />}>
               <Route path="/incidents/new" element={<CreateIncidentPage />} />
             </Route>
 
