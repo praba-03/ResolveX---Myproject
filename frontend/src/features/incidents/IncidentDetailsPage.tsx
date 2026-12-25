@@ -1,7 +1,10 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import axios from 'axios'
+import { History, Lock, MessageSquare } from 'lucide-react'
 import api from '../../services/api'
+import { getAuthenticatedRole } from '../../services/auth'
 
 interface Technician {
   id: number
@@ -21,22 +24,62 @@ interface Incident {
   technician: Technician | null
 }
 
+interface IncidentCommentItem {
+  id: number
+  incidentId: number
+  authorId: number
+  authorName: string
+  authorRole: string
+  body: string
+  internal: boolean
+  createdAt: string
+  updatedAt: string | null
+}
+
+interface IncidentActivityItem {
+  id: number
+  incidentId: number
+  actorId: number | null
+  actorName: string
+  actorRole: string | null
+  activityType: string
+  message: string
+  metadataJson: string | null
+  createdAt: string
+}
+
 const nextStatus: Record<string, string> = {
   ASSIGNED: 'IN_PROGRESS',
   IN_PROGRESS: 'RESOLVED',
   RESOLVED: 'CLOSED',
 }
 
+function formatDateTime(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
+}
+
 function IncidentDetailsPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const role = getAuthenticatedRole()
+  const isAdmin = role === 'ADMIN'
+  const canAddInternalNote = role === 'ADMIN' || role === 'TECHNICIAN'
 
   const [incident, setIncident] = useState<Incident | null>(null)
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [selectedTechnicianId, setSelectedTechnicianId] = useState('')
+  const [comments, setComments] = useState<IncidentCommentItem[]>([])
+  const [activity, setActivity] = useState<IncidentActivityItem[]>([])
+  const [commentBody, setCommentBody] = useState('')
+  const [isInternalNote, setIsInternalNote] = useState(false)
+  const [commentError, setCommentError] = useState('')
+  const [commentSubmitting, setCommentSubmitting] = useState(false)
+  const [timelineLoading, setTimelineLoading] = useState(true)
 
   const [loading, setLoading] = useState(true)
-  const [techniciansLoading, setTechniciansLoading] = useState(true)
+  const [techniciansLoading, setTechniciansLoading] = useState(isAdmin)
   const [error, setError] = useState('')
   const [technicianError, setTechnicianError] = useState('')
   const [editing, setEditing] = useState(false)
@@ -82,20 +125,93 @@ function IncidentDetailsPage() {
   }, [id])
 
   useEffect(() => {
-    const fetchTechnicians = async () => {
-      try {
-        const response = await api.get<Technician[]>('/technicians')
-        setTechnicians(response.data)
-      } catch (err) {
-        console.error('Failed to fetch technicians:', err)
-        setTechnicianError('Unable to load available technicians.')
-      } finally {
-        setTechniciansLoading(false)
-      }
-    }
+    if (!isAdmin) return
+    let active = true
 
-    fetchTechnicians()
-  }, [])
+    api.get<Technician[]>('/technicians')
+      .then((response) => {
+        if (active) setTechnicians(response.data)
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          console.error('Failed to fetch technicians:', err)
+          setTechnicianError('Unable to load available technicians.')
+        }
+      })
+      .finally(() => {
+        if (active) setTechniciansLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isAdmin])
+
+  useEffect(() => {
+    if (!id) return
+    let active = true
+    Promise.all([
+      api.get<IncidentCommentItem[]>(`/incidents/${id}/comments`),
+      api.get<IncidentActivityItem[]>(`/incidents/${id}/activity`),
+    ])
+      .then(([commentsResponse, activityResponse]) => {
+        if (active) {
+          setComments(commentsResponse.data)
+          setActivity(activityResponse.data)
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          console.error('Failed to load comments/activity:', err)
+        }
+      })
+      .finally(() => {
+        if (active) setTimelineLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  const refreshTimeline = async (incidentId: number) => {
+    try {
+      const [commentsResponse, activityResponse] = await Promise.all([
+        api.get<IncidentCommentItem[]>(`/incidents/${incidentId}/comments`),
+        api.get<IncidentActivityItem[]>(`/incidents/${incidentId}/activity`),
+      ])
+      setComments(commentsResponse.data)
+      setActivity(activityResponse.data)
+    } catch (err) {
+      console.error('Failed to refresh comments/activity:', err)
+    }
+  }
+
+  const handleAddComment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!incident || !commentBody.trim() || commentSubmitting) return
+
+    setCommentSubmitting(true)
+    setCommentError('')
+    try {
+      await api.post<IncidentCommentItem>(`/incidents/${incident.id}/comments`, {
+        body: commentBody.trim(),
+        internal: canAddInternalNote ? isInternalNote : false,
+      })
+      setCommentBody('')
+      setIsInternalNote(false)
+      await refreshTimeline(incident.id)
+      window.dispatchEvent(new Event('resolvex:notifications-updated'))
+    } catch (err) {
+      console.error('Failed to post comment:', err)
+      if (axios.isAxiosError(err) && err.response?.data?.message) {
+        setCommentError(String(err.response.data.message))
+      } else {
+        setCommentError('Unable to post comment. Please try again.')
+      }
+    } finally {
+      setCommentSubmitting(false)
+    }
+  }
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -113,6 +229,8 @@ function IncidentDetailsPage() {
 
       setIncident(response.data)
       setEditing(false)
+      await refreshTimeline(incident.id)
+      window.dispatchEvent(new Event('resolvex:notifications-updated'))
     } catch (err) {
       console.error('Failed to update incident:', err)
       setSaveError('Unable to update incident. Please try again.')
@@ -137,6 +255,8 @@ function IncidentDetailsPage() {
 
       setIncident(response.data)
       setSelectedStatus(nextStatus[response.data.status] || '')
+      await refreshTimeline(incident.id)
+      window.dispatchEvent(new Event('resolvex:notifications-updated'))
     } catch (err) {
       console.error('Failed to assign technician:', err)
       setSaveError('Unable to assign technician. Please try again.')
@@ -159,6 +279,8 @@ function IncidentDetailsPage() {
 
       setIncident(response.data)
       setSelectedStatus(nextStatus[response.data.status] || '')
+      await refreshTimeline(incident.id)
+      window.dispatchEvent(new Event('resolvex:notifications-updated'))
     } catch (err) {
       console.error('Failed to update incident status:', err)
       setSaveError('Unable to update status. Please try again.')
@@ -184,7 +306,11 @@ function IncidentDetailsPage() {
       navigate('/incidents', { replace: true })
     } catch (err) {
       console.error('Failed to delete incident:', err)
-      setSaveError('Unable to delete incident. Please try again.')
+      if (axios.isAxiosError(err) && err.response?.status === 409 && err.response.data?.message) {
+        setSaveError(String(err.response.data.message))
+      } else {
+        setSaveError('Unable to delete incident. Please try again.')
+      }
       setDeleting(false)
     }
   }
@@ -390,52 +516,58 @@ function IncidentDetailsPage() {
               </div>
             )}
 
-            {canAssign ? (
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-slate-700">
-                  {incident.technician ? 'Reassign Technician' : 'Select Technician'}
-                </label>
+            {isAdmin ? (
+              canAssign ? (
+                <div className="space-y-3">
+                  <label className="block text-sm font-medium text-slate-700">
+                    {incident.technician ? 'Reassign Technician' : 'Select Technician'}
+                  </label>
 
-                {techniciansLoading ? (
-                  <p className="text-sm text-slate-500">Loading technicians...</p>
-                ) : technicianError ? (
-                  <p className="text-sm text-red-600">{technicianError}</p>
-                ) : technicians.length === 0 ? (
-                  <p className="text-sm text-slate-500">
-                    No available technicians found.
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <select
-                      value={selectedTechnicianId}
-                      onChange={(event) => setSelectedTechnicianId(event.target.value)}
-                      disabled={assigning}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#142b4a]"
-                    >
-                      <option value="">Choose a technician</option>
-                      {technicians.map((technician) => (
-                        <option key={technician.id} value={technician.id}>
-                          {technician.name} - {technician.specialization}
-                        </option>
-                      ))}
-                    </select>
+                  {techniciansLoading ? (
+                    <p className="text-sm text-slate-500">Loading technicians...</p>
+                  ) : technicianError ? (
+                    <p className="text-sm text-red-600">{technicianError}</p>
+                  ) : technicians.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      No available technicians found.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <select
+                        value={selectedTechnicianId}
+                        onChange={(event) => setSelectedTechnicianId(event.target.value)}
+                        disabled={assigning}
+                        className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#142b4a]"
+                      >
+                        <option value="">Choose a technician</option>
+                        {technicians.map((technician) => (
+                          <option key={technician.id} value={technician.id}>
+                            {technician.name} - {technician.specialization}
+                          </option>
+                        ))}
+                      </select>
 
-                    <button
-                      type="button"
-                      onClick={handleAssignTechnician}
-                      disabled={!selectedTechnicianId || assigning}
-                      className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60] disabled:opacity-50"
-                    >
-                      {assigning ? 'Assigning...' : 'Assign Technician'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
+                      <button
+                        type="button"
+                        onClick={handleAssignTechnician}
+                        disabled={!selectedTechnicianId || assigning}
+                        className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60] disabled:opacity-50"
+                      >
+                        {assigning ? 'Assigning...' : 'Assign Technician'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  Technician assignment is locked for this incident status.
+                </p>
+              )
+            ) : !incident.technician ? (
               <p className="text-sm text-slate-500">
-                Technician assignment is locked for this incident status.
+                No technician assigned yet.
               </p>
-            )}
+            ) : null}
           </div>
 
           <div className="border-t border-slate-200 pt-5">
@@ -480,6 +612,142 @@ function IncidentDetailsPage() {
           </div>
         </section>
       )}
+
+      <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
+        <div className="flex items-center gap-2">
+          <MessageSquare size={18} className="text-slate-600" />
+          <h2 className="text-lg font-semibold text-slate-900">
+            Comments ({comments.length})
+          </h2>
+        </div>
+
+        {timelineLoading ? (
+          <p className="text-sm text-slate-500">Loading comments...</p>
+        ) : comments.length === 0 ? (
+          <p className="text-sm text-slate-500">No comments yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {comments.map((comment) => (
+              <li
+                key={comment.id}
+                className={`rounded-lg border p-4 ${
+                  comment.internal
+                    ? 'border-amber-200 bg-amber-50/70'
+                    : 'border-slate-200 bg-slate-50/60'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      {comment.authorName}
+                    </span>
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                      {comment.authorRole}
+                    </span>
+                    {comment.internal && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                        <Lock size={11} />
+                        Internal note
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-slate-500">
+                    {formatDateTime(comment.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                  {comment.body}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form onSubmit={handleAddComment} className="space-y-3 border-t border-slate-200 pt-4">
+          <label htmlFor="comment-body" className="block text-sm font-medium text-slate-700">
+            Add a comment
+          </label>
+          <textarea
+            id="comment-body"
+            rows={3}
+            maxLength={4000}
+            required
+            value={commentBody}
+            onChange={(event) => setCommentBody(event.target.value)}
+            placeholder="Share an update or question..."
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#142b4a]"
+          />
+
+          {canAddInternalNote && (
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={isInternalNote}
+                onChange={(event) => setIsInternalNote(event.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>Internal note (visible to administrators and assigned technicians only)</span>
+            </label>
+          )}
+
+          {commentError && (
+            <p role="alert" className="text-sm text-red-600">{commentError}</p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={commentSubmitting || !commentBody.trim()}
+              className="rounded-md bg-[#142b4a] px-4 py-2 text-sm font-medium text-white hover:bg-[#1d3b60] disabled:opacity-50"
+            >
+              {commentSubmitting ? 'Posting...' : isInternalNote ? 'Add Internal Note' : 'Post Comment'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
+        <div className="flex items-center gap-2">
+          <History size={18} className="text-slate-600" />
+          <h2 className="text-lg font-semibold text-slate-900">
+            Activity Timeline ({activity.length})
+          </h2>
+        </div>
+
+        {timelineLoading ? (
+          <p className="text-sm text-slate-500">Loading activity timeline...</p>
+        ) : activity.length === 0 ? (
+          <p className="text-sm text-slate-500">No activity recorded yet.</p>
+        ) : (
+          <ol className="space-y-4 border-l-2 border-slate-200 pl-5">
+            {activity.map((entry) => (
+              <li key={entry.id} className="relative">
+                <span
+                  className={`absolute -left-[27px] top-1.5 h-3 w-3 rounded-full border-2 border-white ${
+                    entry.activityType === 'INTERNAL_COMMENT_ADDED'
+                      ? 'bg-amber-500'
+                      : 'bg-teal-600'
+                  }`}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-slate-900">{entry.message}</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {entry.activityType.replaceAll('_', ' ')}
+                    </span>
+                  </div>
+                  <span className="text-xs text-slate-500">
+                    {formatDateTime(entry.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  By {entry.actorName}{entry.actorRole ? ` (${entry.actorRole})` : ''}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </div>
   )
 }

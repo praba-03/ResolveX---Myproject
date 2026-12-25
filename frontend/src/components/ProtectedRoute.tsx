@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import {
   getAuthenticatedRole,
@@ -12,8 +13,20 @@ interface ProtectedRouteProps {
 
 function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
   const location = useLocation()
+  const isAuthorized = hasValidStoredToken()
 
-  if (!hasValidStoredToken()) {
+  useEffect(() => {
+    const handlePageShow = () => {
+      if (!hasValidStoredToken()) {
+        window.location.replace('/login')
+      }
+    }
+
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [])
+
+  if (!isAuthorized) {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 

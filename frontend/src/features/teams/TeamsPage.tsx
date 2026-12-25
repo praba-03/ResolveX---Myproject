@@ -21,6 +21,16 @@ interface TechnicianGroup {
   technicians: Technician[]
 }
 
+function specializationLabel(value: string | null): string {
+  const trimmed = value?.trim()
+  if (!trimmed) return 'Unspecified'
+
+  return trimmed
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ')
+}
+
 function TeamsPage() {
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [incidents, setIncidents] = useState<Incident[]>([])
@@ -38,6 +48,9 @@ function TeamsPage() {
   const [updatingId, setUpdatingId] = useState<number | null>(null)
   const [actionMessage, setActionMessage] = useState('')
   const [actionError, setActionError] = useState('')
+  const [accountTechnicianId, setAccountTechnicianId] = useState<number | null>(null)
+  const [accountPassword, setAccountPassword] = useState('')
+  const [creatingAccount, setCreatingAccount] = useState(false)
 
   const loadTeamData = useCallback(async () => {
     const [technicianResponse, incidentResponse] = await Promise.all([
@@ -99,14 +112,17 @@ function TeamsPage() {
 
     const grouped = new Map<string, Technician[]>()
     filtered.forEach((technician) => {
-      const specialization = technician.specialization?.trim() || 'Unspecified'
-      const members = grouped.get(specialization) || []
+      const specialization = technician.specialization?.trim() || ''
+      const key = specialization.toLowerCase() || 'unspecified'
+      const members = grouped.get(key) || []
       members.push(technician)
-      grouped.set(specialization, members)
+      grouped.set(key, members)
     })
 
-    return Array.from(grouped, ([specialization, members]) => ({
-      specialization,
+    return Array.from(grouped, ([key, members]) => ({
+      specialization: specializationLabel(
+        members[0]?.specialization?.trim() || (key === 'unspecified' ? null : key),
+      ),
       technicians: members.sort((a, b) => a.name.localeCompare(b.name)),
     })).sort((a, b) => a.specialization.localeCompare(b.specialization))
   }, [technicians, search, availabilityFilter])
@@ -163,6 +179,28 @@ function TeamsPage() {
       setActionError('Unable to update availability. Please try again.')
     } finally {
       setUpdatingId(null)
+    }
+  }
+
+  const handleCreateAccount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (accountTechnicianId === null || creatingAccount) return
+
+    try {
+      setCreatingAccount(true)
+      setActionError('')
+      setActionMessage('')
+      await api.post(`/technicians/${accountTechnicianId}/account`, {
+        password: accountPassword,
+      })
+      setActionMessage('Technician login account created.')
+      setAccountTechnicianId(null)
+      setAccountPassword('')
+    } catch (err) {
+      console.error('Failed to create technician account:', err)
+      setActionError('Unable to create the technician login account. The email may already have an account.')
+    } finally {
+      setCreatingAccount(false)
     }
   }
 
@@ -408,6 +446,56 @@ function TeamsPage() {
                               : technician.available ? 'Mark unavailable' : 'Mark available'}
                           </button>
                         </div>
+                        {accountTechnicianId === technician.id ? (
+                          <form
+                            onSubmit={handleCreateAccount}
+                            className="mt-4 flex flex-col gap-3 rounded-lg border border-blue-100 bg-blue-50 p-3 sm:flex-row sm:items-end"
+                          >
+                            <label className="flex-1 text-sm font-medium text-slate-700">
+                              Initial password
+                              <input
+                                required
+                                type="password"
+                                autoComplete="new-password"
+                                value={accountPassword}
+                                onChange={(event) => setAccountPassword(event.target.value)}
+                                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal outline-none focus:border-blue-500"
+                              />
+                            </label>
+                            <div className="flex gap-2">
+                              <button
+                                type="submit"
+                                disabled={creatingAccount || !accountPassword}
+                                className="rounded-lg bg-[#142b4a] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                              >
+                                {creatingAccount ? 'Creating...' : 'Create account'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAccountTechnicianId(null)
+                                  setAccountPassword('')
+                                }}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountTechnicianId(technician.id)
+                              setAccountPassword('')
+                              setActionError('')
+                              setActionMessage('')
+                            }}
+                            className="mt-4 rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                          >
+                            Create Technician Account
+                          </button>
+                        )}
                         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-sm text-slate-600">
                           <span>{active} active {active === 1 ? 'incident' : 'incidents'}</span>
                           <span>{assigned.length} total assigned</span>

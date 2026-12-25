@@ -4,8 +4,12 @@ import api from '../../services/api'
 
 interface Incident {
   id: number
+  title: string
   status: string
   priority: string
+  category: string
+  updatedAt: string | null
+  technician: { id: number; name: string } | null
 }
 
 const statusCategories = [
@@ -53,11 +57,26 @@ function ReportsPage() {
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [priorityFilter, setPriorityFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [technicianFilter, setTechnicianFilter] = useState('')
+  const [updatedFrom, setUpdatedFrom] = useState('')
+  const [updatedTo, setUpdatedTo] = useState('')
 
   const loadReportData = useCallback(async () => {
-    const response = await api.get<Incident[]>('/incidents')
+    const response = await api.get<Incident[]>('/reports/advanced', {
+      params: {
+        status: statusFilter || undefined,
+        priority: priorityFilter || undefined,
+        category: categoryFilter || undefined,
+        technicianId: technicianFilter || undefined,
+        updatedFrom: updatedFrom || undefined,
+        updatedTo: updatedTo || undefined,
+      },
+    })
     return response.data
-  }, [])
+  }, [statusFilter, priorityFilter, categoryFilter, technicianFilter, updatedFrom, updatedTo])
 
   useEffect(() => {
     let active = true
@@ -92,6 +111,42 @@ function ReportsPage() {
       setLoading(false)
     }
   }
+
+  const exportCsv = () => {
+    const header = ['Reference', 'Title', 'Priority', 'Status', 'Category', 'Technician', 'Last updated']
+    const rows = incidents.map((incident) => [
+      `INC-${incident.id}`,
+      incident.title,
+      incident.priority,
+      incident.status,
+      incident.category,
+      incident.technician?.name || 'Unassigned',
+      incident.updatedAt || '',
+    ])
+    const escape = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
+    const csv = [header, ...rows].map((row) => row.map(escape).join(',')).join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'resolvex-report.csv'
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const technicians = useMemo(
+    () => Array.from(
+      new Map(
+        incidents
+          .filter((incident) => incident.technician)
+          .map((incident) => [incident.technician!.id, incident.technician!]),
+      ).values(),
+    ),
+    [incidents],
+  )
+  const categories = useMemo(
+    () => Array.from(new Set(incidents.map((incident) => incident.category).filter(Boolean))).sort(),
+    [incidents],
+  )
 
   const observedStatuses = useMemo(
     () => includeObservedCategories(
@@ -180,15 +235,64 @@ function ReportsPage() {
             Incident volume and distribution across status and priority.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void refreshReports()}
-          disabled={loading}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
-        >
-          {loading ? 'Refreshing...' : 'Refresh'}
-        </button>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={loading || incidents.length === 0}
+            className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshReports()}
+            disabled={loading}
+            className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
       </header>
+
+      <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-3 xl:grid-cols-6">
+        <label className="text-xs font-medium text-slate-600">
+          Status
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All statuses</option>
+            {statusCategories.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Priority
+          <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All priorities</option>
+            {priorityCategories.map((priority) => <option key={priority.value} value={priority.value}>{priority.label}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Category
+          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All categories</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Technician
+          <select value={technicianFilter} onChange={(event) => setTechnicianFilter(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All technicians</option>
+            {technicians.map((technician) => <option key={technician.id} value={technician.id}>{technician.name}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Updated from
+          <input type="datetime-local" value={updatedFrom} onChange={(event) => setUpdatedFrom(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Updated to
+          <input type="datetime-local" value={updatedTo} onChange={(event) => setUpdatedTo(event.target.value)} className="mt-1.5 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+      </section>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4">

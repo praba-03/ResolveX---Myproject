@@ -2,9 +2,11 @@ package com.ResolveX.ResolveX.controller;
 
 import com.ResolveX.ResolveX.entity.Technician;
 import com.ResolveX.ResolveX.repository.TechnicianRepository;
+import com.ResolveX.ResolveX.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.Optional;
@@ -25,7 +27,11 @@ class TechnicianControllerTest {
     @BeforeEach
     void setUp() {
         technicianRepository = mock(TechnicianRepository.class);
-        technicianController = new TechnicianController(technicianRepository);
+        technicianController = new TechnicianController(
+                technicianRepository,
+                mock(UserRepository.class),
+                mock(PasswordEncoder.class)
+        );
     }
 
     @Test

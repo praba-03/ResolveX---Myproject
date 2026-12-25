@@ -1,4 +1,4 @@
-﻿import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import MainLayout from '../components/layout/MainLayout'
 import ProtectedRoute from '../components/ProtectedRoute'
 import LoginPage from '../features/auth/LoginPage'
@@ -10,6 +10,8 @@ import IncidentDetailsPage from '../features/incidents/IncidentDetailsPage'
 import UsersPage from '../features/users/UsersPage'
 import TeamsPage from '../features/teams/TeamsPage'
 import ReportsPage from '../features/reports/ReportsPage'
+import PriorityManagementPage from '../features/priorities/PriorityManagementPage'
+import NotificationsPage from '../features/notifications/NotificationsPage'
 import AboutPage from '../pages/AboutPage'
 import WelcomePage from '../pages/WelcomePage'
 
@@ -26,6 +28,7 @@ function AppRouter() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/incidents" element={<IncidentListPage />} />
             <Route path="/incidents/:id" element={<IncidentDetailsPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
 
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'USER']} />}>
               <Route path="/incidents/new" element={<CreateIncidentPage />} />
@@ -35,6 +38,7 @@ function AppRouter() {
               <Route path="/users" element={<UsersPage />} />
               <Route path="/teams" element={<TeamsPage />} />
               <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/priorities" element={<PriorityManagementPage />} />
             </Route>
 
             <Route path="/about" element={<AboutPage />} />

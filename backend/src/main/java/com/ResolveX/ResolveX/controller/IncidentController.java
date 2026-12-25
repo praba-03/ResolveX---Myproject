@@ -4,16 +4,29 @@ package com.ResolveX.ResolveX.controller;
 import com.ResolveX.ResolveX.entity.Incident;
 import com.ResolveX.ResolveX.entity.Technician;
 import com.ResolveX.ResolveX.entity.User;
+import com.ResolveX.ResolveX.config.PriorityCatalog;
+import com.ResolveX.ResolveX.repository.IncidentActivityRepository;
+import com.ResolveX.ResolveX.repository.IncidentCommentRepository;
 import com.ResolveX.ResolveX.repository.IncidentRepository;
+import com.ResolveX.ResolveX.repository.NotificationRepository;
 import com.ResolveX.ResolveX.repository.TechnicianRepository;
 import com.ResolveX.ResolveX.repository.UserRepository;
+import com.ResolveX.ResolveX.service.IncidentAccessService;
+import com.ResolveX.ResolveX.service.IncidentActivityService;
+import com.ResolveX.ResolveX.service.NotificationService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +38,12 @@ public class IncidentController {
     private final IncidentRepository incidentRepository;
     private final TechnicianRepository technicianRepository;
     private final UserRepository userRepository;
+    private final IncidentCommentRepository commentRepository;
+    private final IncidentActivityRepository activityRepository;
+    private final NotificationRepository notificationRepository;
+    private final IncidentAccessService accessService;
+    private final IncidentActivityService activityService;
+    private final NotificationService notificationService;
 
     private static final Set<String> VALID_STATUSES = Set.of(
             "OPEN",
@@ -37,11 +56,23 @@ public class IncidentController {
     public IncidentController(
             IncidentRepository incidentRepository,
             TechnicianRepository technicianRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            IncidentCommentRepository commentRepository,
+            IncidentActivityRepository activityRepository,
+            NotificationRepository notificationRepository,
+            IncidentAccessService accessService,
+            IncidentActivityService activityService,
+            NotificationService notificationService
     ) {
         this.incidentRepository = incidentRepository;
         this.technicianRepository = technicianRepository;
         this.userRepository = userRepository;
+        this.commentRepository = commentRepository;
+        this.activityRepository = activityRepository;
+        this.notificationRepository = notificationRepository;
+        this.accessService = accessService;
+        this.activityService = activityService;
+        this.notificationService = notificationService;
     }
 
     @PostMapping
@@ -49,10 +80,11 @@ public class IncidentController {
             @RequestBody IncidentRequest request,
             Authentication authentication
     ) {
-        if (!request.isValid()) {
+        if (!request.isValid() || !PriorityCatalog.isValid(request.priority())) {
             return ResponseEntity.badRequest().build();
         }
 
+        User actor = getAuthenticatedUser(authentication);
         Incident incident = new Incident(
                 request.title(),
                 request.description(),
@@ -60,10 +92,33 @@ public class IncidentController {
                 request.priority(),
                 request.category()
         );
-        incident.setOwner(getAuthenticatedUser(authentication));
+        incident.setOwner(actor);
 
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(incidentRepository.save(incident));
+        Incident saved = incidentRepository.saveAndFlush(incident);
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("status", saved.getStatus());
+        metadata.put("priority", saved.getPriority());
+        metadata.put("category", saved.getCategory());
+        activityService.record(
+                saved,
+                actor,
+                IncidentActivityService.TYPE_INCIDENT_CREATED,
+                actor.getName() + " created incident INC-" + saved.getId(),
+                metadata
+        );
+
+        notificationService.notifyUsers(
+                notificationService.getEnabledAdmins(),
+                actor,
+                saved,
+                "INCIDENT_CREATED",
+                "New incident INC-" + saved.getId(),
+                actor.getName() + " created \"" + saved.getTitle() + "\" (" + saved.getPriority() + ").",
+                "incident:" + saved.getId() + ":created"
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @GetMapping
@@ -107,7 +162,7 @@ public class IncidentController {
             @RequestBody IncidentRequest request,
             Authentication authentication
     ) {
-        if (!request.isValid()) {
+        if (!request.isValid() || !PriorityCatalog.isValid(request.priority())) {
             return ResponseEntity.badRequest().build();
         }
 
@@ -116,14 +171,74 @@ public class IncidentController {
                     if (!canManageIncident(existingIncident, authentication)) {
                         return forbidden();
                     }
+                    String oldTitle = existingIncident.getTitle();
+                    String oldDescription = existingIncident.getDescription();
+                    String oldPriority = existingIncident.getPriority();
+                    String oldCategory = existingIncident.getCategory();
+
                     existingIncident.setTitle(request.title());
                     existingIncident.setDescription(request.description());
                     existingIncident.setPriority(request.priority());
                     existingIncident.setCategory(request.category());
 
-                    return ResponseEntity.ok(
-                            incidentRepository.save(existingIncident)
-                    );
+                    Incident saved = incidentRepository.saveAndFlush(existingIncident);
+
+                    List<String> changedFields = new ArrayList<>();
+                    if (!java.util.Objects.equals(oldTitle, saved.getTitle())) {
+                        changedFields.add("title");
+                    }
+                    if (!java.util.Objects.equals(oldDescription, saved.getDescription())) {
+                        changedFields.add("description");
+                    }
+                    if (!java.util.Objects.equals(oldPriority, saved.getPriority())) {
+                        changedFields.add("priority");
+                    }
+                    if (!java.util.Objects.equals(oldCategory, saved.getCategory())) {
+                        changedFields.add("category");
+                    }
+
+                    if (!changedFields.isEmpty()) {
+                        User actor = getAuthenticatedUser(authentication);
+                        Map<String, Object> metadata = new LinkedHashMap<>();
+                        metadata.put("changedFields", String.join(",", changedFields));
+                        if (!java.util.Objects.equals(oldPriority, saved.getPriority())) {
+                            metadata.put("oldPriority", oldPriority);
+                            metadata.put("newPriority", saved.getPriority());
+                        }
+                        if (!java.util.Objects.equals(oldCategory, saved.getCategory())) {
+                            metadata.put("oldCategory", oldCategory);
+                            metadata.put("newCategory", saved.getCategory());
+                        }
+                        activityService.record(
+                                saved,
+                                actor,
+                                IncidentActivityService.TYPE_INCIDENT_UPDATED,
+                                actor.getName() + " updated " + String.join(", ", changedFields),
+                                metadata
+                        );
+
+                        String changeHash = shortHash(
+                                saved.getTitle() + "|" + saved.getDescription()
+                                        + "|" + saved.getPriority() + "|" + saved.getCategory()
+                        );
+                        List<User> recipients = new ArrayList<>();
+                        recipients.add(saved.getOwner());
+                        notificationService.findTechnicianUser(saved.getTechnician()).ifPresent(recipients::add);
+                        recipients.addAll(notificationService.getEnabledAdmins());
+
+                        notificationService.notifyUsers(
+                                recipients,
+                                actor,
+                                saved,
+                                "INCIDENT_UPDATED",
+                                "Incident INC-" + saved.getId() + " updated",
+                                actor.getName() + " updated " + String.join(", ", changedFields)
+                                        + " on \"" + saved.getTitle() + "\".",
+                                "incident:" + saved.getId() + ":updated:" + changeHash
+                        );
+                    }
+
+                    return ResponseEntity.ok(saved);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -172,10 +287,48 @@ public class IncidentController {
                     .body(Map.of("message", "Technician is not available."));
         }
 
+        Technician previousTechnician = incident.getTechnician();
+        if (previousTechnician != null
+                && technician.getId().equals(previousTechnician.getId())
+                && "ASSIGNED".equals(incident.getStatus())) {
+            return ResponseEntity.ok(incident);
+        }
+
         incident.setTechnician(technician);
         incident.setStatus("ASSIGNED");
 
-        return ResponseEntity.ok(incidentRepository.save(incident));
+        Incident saved = incidentRepository.saveAndFlush(incident);
+        User actor = getAuthenticatedUser(authentication);
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("previousTechnician", previousTechnician != null ? previousTechnician.getName() : null);
+        metadata.put("technicianId", technician.getId());
+        metadata.put("technicianName", technician.getName());
+        metadata.put("status", saved.getStatus());
+
+        activityService.record(
+                saved,
+                actor,
+                IncidentActivityService.TYPE_INCIDENT_ASSIGNED,
+                "Assigned to " + technician.getName() + " by " + actor.getName(),
+                metadata
+        );
+
+        List<User> recipients = new ArrayList<>();
+        recipients.add(saved.getOwner());
+        notificationService.findTechnicianUser(technician).ifPresent(recipients::add);
+
+        notificationService.notifyUsers(
+                recipients,
+                actor,
+                saved,
+                "INCIDENT_ASSIGNED",
+                "Incident INC-" + saved.getId() + " assigned",
+                "Incident \"" + saved.getTitle() + "\" was assigned to " + technician.getName() + ".",
+                "incident:" + saved.getId() + ":assigned:t:" + technician.getId()
+        );
+
+        return ResponseEntity.ok(saved);
     }
 
     @PatchMapping("/{id}/status")
@@ -221,14 +374,44 @@ public class IncidentController {
 
                     existingIncident.setStatus(newStatus);
 
-                    return ResponseEntity.ok(
-                            incidentRepository.save(existingIncident)
+                    Incident saved = incidentRepository.saveAndFlush(existingIncident);
+                    User actor = getAuthenticatedUser(authentication);
+
+                    Map<String, Object> metadata = new LinkedHashMap<>();
+                    metadata.put("oldStatus", currentStatus);
+                    metadata.put("newStatus", newStatus);
+
+                    activityService.record(
+                            saved,
+                            actor,
+                            IncidentActivityService.TYPE_INCIDENT_STATUS_CHANGED,
+                            "Status changed from " + currentStatus + " to " + newStatus,
+                            metadata
                     );
+
+                    List<User> recipients = new ArrayList<>();
+                    recipients.add(saved.getOwner());
+                    notificationService.findTechnicianUser(saved.getTechnician()).ifPresent(recipients::add);
+                    recipients.addAll(notificationService.getEnabledAdmins());
+
+                    notificationService.notifyUsers(
+                            recipients,
+                            actor,
+                            saved,
+                            "INCIDENT_STATUS_CHANGED",
+                            "Incident INC-" + saved.getId() + " status updated",
+                            "Status changed from " + currentStatus + " to " + newStatus
+                                    + " on \"" + saved.getTitle() + "\".",
+                            "incident:" + saved.getId() + ":status:" + currentStatus + ":" + newStatus
+                    );
+
+                    return ResponseEntity.ok(saved);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @DeleteMapping("/{id}")
+    @Transactional
     public ResponseEntity<?> deleteIncident(
             @PathVariable Long id,
             Authentication authentication
@@ -238,6 +421,15 @@ public class IncidentController {
                     if (!canManageIncident(existingIncident, authentication)) {
                         return forbidden();
                     }
+                    if (commentRepository.existsByIncident_Id(id)
+                            || activityRepository.existsByIncident_Id(id)) {
+                        return ResponseEntity.status(HttpStatus.CONFLICT)
+                                .body(Map.of(
+                                        "message",
+                                        "Cannot delete incident because it has comments or activity history."
+                                ));
+                    }
+                    notificationRepository.detachIncident(id);
                     incidentRepository.delete(existingIncident);
                     return ResponseEntity.noContent().<Void>build();
                 })
@@ -254,20 +446,7 @@ public class IncidentController {
             Incident incident,
             Authentication authentication
     ) {
-        if (hasRole(authentication, "ADMIN")) {
-            return true;
-        }
-        if (hasRole(authentication, "USER")) {
-            return incident.getOwner() != null
-                    && authentication.getName().equals(
-                            incident.getOwner().getEmail());
-        }
-        if (hasRole(authentication, "TECHNICIAN")) {
-            return incident.getTechnician() != null
-                    && authentication.getName().equals(
-                            incident.getTechnician().getEmail());
-        }
-        return false;
+        return accessService.canAccessIncident(incident, authentication);
     }
 
     private boolean canManageIncident(
@@ -293,9 +472,17 @@ public class IncidentController {
     }
 
     private boolean hasRole(Authentication authentication, String role) {
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(authority -> authority.equals("ROLE_" + role));
+        return accessService.hasRole(authentication, role);
+    }
+
+    private String shortHash(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, 8);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable.", exception);
+        }
     }
 
     private ResponseEntity<?> forbidden() {

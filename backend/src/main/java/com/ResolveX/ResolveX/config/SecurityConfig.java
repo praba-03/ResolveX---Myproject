@@ -97,6 +97,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/incidents")
                         .hasAnyRole("ADMIN", "USER")
 
+                        .requestMatchers(HttpMethod.GET, "/api/incidents/*/comments")
+                        .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
+
+                        .requestMatchers(HttpMethod.POST, "/api/incidents/*/comments")
+                        .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/incidents/*/activity")
+                        .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
+
                         .requestMatchers(HttpMethod.GET, "/api/incidents",
                                 "/api/incidents/**")
                         .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
@@ -122,6 +131,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/technicians")
                         .hasRole("ADMIN")
 
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/technicians/*/account")
+                        .hasRole("ADMIN")
+
                         .requestMatchers(HttpMethod.PATCH,
                                 "/api/technicians/*/availability")
                         .hasRole("ADMIN")
@@ -132,6 +145,20 @@ public class SecurityConfig {
 
                         .requestMatchers(HttpMethod.PATCH, "/api/users/**")
                         .hasRole("ADMIN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/priorities")
+                        .hasRole("ADMIN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/reports/**")
+                        .hasRole("ADMIN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/notifications",
+                                "/api/notifications/unread-count")
+                        .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
+
+                        .requestMatchers(HttpMethod.PATCH, "/api/notifications/*/read",
+                                "/api/notifications/read-all")
+                        .hasAnyRole("ADMIN", "USER", "TECHNICIAN")
 
                         .anyRequest().authenticated()
                 )

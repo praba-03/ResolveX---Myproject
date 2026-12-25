@@ -1,134 +1,116 @@
-﻿
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import HeroSection from '../components/welcome/HeroSection'
+import { getStoredToken, hasValidStoredToken } from '../services/auth'
 
-const features = [
+const workflow = [
   {
-    number: '01',
-    title: 'Incident Management',
-    description:
-      'Create, track, prioritize, and resolve incidents through a centralized workflow.',
+    step: '01',
+    title: 'Report',
+    text: 'Users create incidents with priority and category context.',
   },
   {
-    number: '02',
-    title: 'Technician Assignment',
-    description:
-      'Assign incidents to the right technicians and monitor their resolution progress.',
+    step: '02',
+    title: 'Assign',
+    text: 'Administrators route work to the appropriate technician.',
   },
   {
-    number: '03',
-    title: 'Team Coordination',
-    description:
-      'Manage technician availability, specializations, and active workloads efficiently.',
-  },
-  {
-    number: '04',
-    title: 'User Management',
-    description:
-      'Manage user accounts, access permissions, and account status from one place.',
-  },
-  {
-    number: '05',
-    title: 'Reports & Analytics',
-    description:
-      'Understand incident trends, priorities, and resolution performance with reports.',
-  },
-  {
-    number: '06',
-    title: 'Role-Based Access',
-    description:
-      'Provide appropriate access for administrators, technicians, and regular users.',
+    step: '03',
+    title: 'Resolve',
+    text: 'Technicians progress assigned incidents through controlled statuses.',
   },
 ]
 
-function WelcomePage() {
+function BrandMark() {
   return (
-    <main className="min-h-screen bg-[#F6F8FA]">
+    <span className="grid h-8 w-8 place-items-center rounded-md bg-[#0F172A] text-xs font-bold tracking-tight text-white" aria-hidden="true">
+      RX
+    </span>
+  )
+}
 
-      {/* HEADER */}
-      <header className="sticky top-0 z-50 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6 sm:px-10 lg:px-12">
+function WelcomePage() {
+  const [authenticated] = useState(
+    () => Boolean(getStoredToken()) && hasValidStoredToken(),
+  )
+  const [mobileOpen, setMobileOpen] = useState(false)
 
-          <Link to="/" className="flex items-center gap-1">
-            <span className="text-2xl font-bold tracking-tight text-[#0F172A]">
-              Resolve
-            </span>
-            <span className="text-2xl font-bold tracking-tight text-[#0D9488]">
-              X
-            </span>
+  return (
+    <main className="min-h-screen bg-[#F3F5F7] text-[#0F172A]">
+      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center px-4 sm:px-6 lg:px-8">
+          <Link to="/" className="flex items-center gap-3" aria-label="ResolveX home">
+            <BrandMark />
+            <span className="text-lg font-bold tracking-tight">Resolve<span className="text-teal-700">X</span></span>
           </Link>
 
-          <Link
-            to="/login"
-            className="inline-flex items-center justify-center rounded-lg bg-[#0F172A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#1E293B] hover:shadow-md"
-          >
-            Login
-            <span className="ml-2" aria-hidden="true">→</span>
-          </Link>
+          <nav className="ml-12 hidden items-center gap-8 md:flex" aria-label="Primary navigation">
+            <a href="#workspace" className="text-sm font-medium text-slate-600 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">Workspace</a>
+            <a href="#workflow" className="text-sm font-medium text-slate-600 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">Workflow</a>
+          </nav>
 
-        </div>
-      </header>
-
-      {/* HERO */}
-      <HeroSection />
-
-      {/* FEATURES */}
-      <section
-        id="features"
-        className="scroll-mt-20 border-t border-[#D1D5DB]/70 bg-white px-6 py-24"
-      >
-        <div className="mx-auto max-w-7xl">
-
-          <div className="mb-14 max-w-2xl">
-            <p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-[#137A63]">
-              What ResolveX offers
-            </p>
-
-            <h2 className="text-3xl font-bold tracking-tight text-[#10243E] sm:text-4xl">
-              Everything you need to manage incidents.
-            </h2>
-
-            <p className="mt-4 text-base leading-7 text-[#5E6C7B]">
-              A centralized platform designed to simplify incident
-              management, improve collaboration, and keep your team organized.
-            </p>
+          <div className="ml-auto hidden md:block">
+            <Link
+              to={authenticated ? '/dashboard' : '/login'}
+              className="inline-flex h-9 items-center rounded-md bg-[#0F172A] px-4 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              {authenticated ? 'Open workspace' : 'Sign in'}
+            </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((feature) => (
-              <article
-                key={feature.number}
-                className="group border-t border-[#D1D5DB] pt-6 transition-colors duration-300 hover:border-[#137A63]"
-              >
-                <span className="text-sm font-semibold tracking-wider text-[#137A63]">
-                  {feature.number}
-                </span>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((open) => !open)}
+            className="ml-auto grid h-9 w-9 place-items-center rounded-md border border-slate-300 text-slate-700 md:hidden"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-navigation"
+          >
+            <span className="sr-only">Toggle navigation</span>
+            <span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span>
+          </button>
+        </div>
+        {mobileOpen && (
+          <nav id="mobile-navigation" className="border-t border-slate-200 bg-white px-4 py-3 md:hidden" aria-label="Mobile navigation">
+            <div className="flex flex-col gap-1">
+              <a href="#workspace" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Workspace</a>
+              <a href="#workflow" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Workflow</a>
+              <Link to={authenticated ? '/dashboard' : '/login'} className="mt-2 rounded-md bg-[#0F172A] px-3 py-2 text-center text-sm font-semibold text-white">
+                {authenticated ? 'Open workspace' : 'Sign in'}
+              </Link>
+            </div>
+          </nav>
+        )}
+      </header>
 
-                <h3 className="mt-5 text-xl font-semibold text-[#10243E]">
-                  {feature.title}
-                </h3>
+      <HeroSection />
 
-                <p className="mt-3 text-sm leading-7 text-[#5E6C7B]">
-                  {feature.description}
-                </p>
-
-                <div className="mt-6 h-px w-0 bg-[#137A63] transition-all duration-300 group-hover:w-full" />
-              </article>
-            ))}
+      <section id="workflow" className="border-t border-slate-200 bg-white">
+        <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <div className="grid gap-10 lg:grid-cols-[280px_1fr]">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Resolution workflow</p>
+              <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-950">One controlled operating path.</h2>
+            </div>
+            <div className="grid border-y border-slate-200 md:grid-cols-3">
+              {workflow.map((item, index) => (
+                <article key={item.step} className={`py-6 md:px-6 ${index > 0 ? 'border-t border-slate-200 md:border-l md:border-t-0' : ''}`}>
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-8 w-8 place-items-center rounded-md border border-slate-300 text-xs font-bold text-slate-700">{item.step}</span>
+                    <h3 className="text-base font-semibold text-slate-950">{item.title}</h3>
+                  </div>
+                  <p className="mt-4 text-sm leading-6 text-slate-600">{item.text}</p>
+                </article>
+              ))}
+            </div>
           </div>
         </div>
       </section>
-
-      {/* FOOTER */}
-      <footer className="border-t border-[#D1D5DB]/70 bg-[#F6F8FA] px-6 py-7">
-        <p className="text-center text-sm text-[#5E6C7B]">
-          Created by{' '}
-          <span className="font-semibold text-[#10243E]">
-            Prabakaran S
-          </span>
-        </p>
+      <footer className="bg-[#0F172A] text-slate-300">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <p><span className="font-semibold text-white">ResolveX</span> · IT Service Management</p>
+          <p className="text-slate-400">Created by Prabakaran S</p>
+        </div>
       </footer>
-
     </main>
   )
 }

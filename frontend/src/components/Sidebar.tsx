@@ -6,6 +6,8 @@ import {
   Users,
   UsersRound,
   FileBarChart,
+  SlidersHorizontal,
+  Bell,
   Info,
 } from 'lucide-react'
 import {
@@ -43,6 +45,18 @@ const navigation = [
     path: '/reports',
     icon: FileBarChart,
     roles: ['ADMIN'],
+  },
+  {
+    name: 'Priorities',
+    path: '/priorities',
+    icon: SlidersHorizontal,
+    roles: ['ADMIN'],
+  },
+  {
+    name: 'Notifications',
+    path: '/notifications',
+    icon: Bell,
+    roles: ['ADMIN', 'USER', 'TECHNICIAN'],
   },
   {
     name: 'About',

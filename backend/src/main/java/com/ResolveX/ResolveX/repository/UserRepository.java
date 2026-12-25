@@ -18,6 +18,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
+    List<User> findByRoleAndEnabledTrue(UserRole role);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select user

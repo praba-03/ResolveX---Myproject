@@ -4,7 +4,10 @@ import com.ResolveX.ResolveX.entity.Incident;
 import com.ResolveX.ResolveX.entity.Technician;
 import com.ResolveX.ResolveX.entity.User;
 import com.ResolveX.ResolveX.entity.UserRole;
+import com.ResolveX.ResolveX.repository.IncidentActivityRepository;
+import com.ResolveX.ResolveX.repository.IncidentCommentRepository;
 import com.ResolveX.ResolveX.repository.IncidentRepository;
+import com.ResolveX.ResolveX.repository.NotificationRepository;
 import com.ResolveX.ResolveX.repository.TechnicianRepository;
 import com.ResolveX.ResolveX.repository.UserRepository;
 import com.ResolveX.ResolveX.service.JwtService;
@@ -61,6 +64,15 @@ class BackendAuthorizationIntegrationTest {
     private IncidentRepository incidentRepository;
 
     @Autowired
+    private IncidentCommentRepository commentRepository;
+
+    @Autowired
+    private IncidentActivityRepository activityRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
+
+    @Autowired
     private JwtService jwtService;
 
     @Autowired
@@ -102,6 +114,27 @@ class BackendAuthorizationIntegrationTest {
     void removedDiagnosticEndpointIsNotPublic() throws Exception {
         mockMvc.perform(get("/api/test"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void priorityCatalogAndAdvancedReportsEnforceAdminAccess() throws Exception {
+        mockMvc.perform(auth(get("/api/priorities"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(4)));
+        mockMvc.perform(auth(get("/api/priorities"), owner))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(get("/api/reports/advanced"), admin))
+                .andExpect(status().isOk());
+        mockMvc.perform(auth(get("/api/reports/advanced"), owner))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(post("/api/incidents"), owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid priority","description":"Description","priority":"SEVERE","category":"OTHER"}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @BeforeEach
@@ -168,6 +201,43 @@ class BackendAuthorizationIntegrationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(auth(get("/api/incidents/{id}", otherIncident.getId()), admin))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void technicianPermissionsRemainScopedToAssignedIncidents() throws Exception {
+        mockMvc.perform(auth(get("/api/incidents"), technicianUser))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(assignedIncident.getId().intValue()));
+
+        mockMvc.perform(auth(get("/api/incidents/{id}", assignedIncident.getId()), technicianUser))
+                .andExpect(status().isOk());
+        mockMvc.perform(auth(get("/api/incidents/{id}", otherAssignedIncident.getId()), technicianUser))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", assignedIncident.getId()), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk());
+        assertEquals(
+                "IN_PROGRESS",
+                incidentRepository.findById(assignedIncident.getId()).orElseThrow().getStatus()
+        );
+
+        mockMvc.perform(auth(get("/api/users"), technicianUser))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(get("/api/technicians"), technicianUser))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(get("/api/technicians/team"), technicianUser))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(post("/api/technicians"), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Blocked\",\"email\":\"blocked@example.test\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(post("/api/technicians/{id}/account", technician.getId()), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"blocked-password\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -366,6 +436,105 @@ class BackendAuthorizationIntegrationTest {
     }
 
     @Test
+    void completeIncidentLifecyclePersistsStatusesAndEnforcesRoles() throws Exception {
+        assertEquals("OPEN", incidentRepository.findById(ownedIncident.getId()).orElseThrow().getStatus());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/assign", ownedIncident.getId()), owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"technicianId\":" + technician.getId() + "}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/assign", ownedIncident.getId()), admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"technicianId\":" + technician.getId() + "}"))
+                .andExpect(status().isOk());
+        assertEquals("ASSIGNED", incidentRepository.findById(ownedIncident.getId()).orElseThrow().getStatus());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), otherTechnicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk());
+        assertEquals("IN_PROGRESS", incidentRepository.findById(ownedIncident.getId()).orElseThrow().getStatus());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), otherTechnicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"RESOLVED\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"RESOLVED\"}"))
+                .andExpect(status().isOk());
+        assertEquals("RESOLVED", incidentRepository.findById(ownedIncident.getId()).orElseThrow().getStatus());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CLOSED\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(patch("/api/incidents/{id}/status", ownedIncident.getId()), technicianUser)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CLOSED\"}"))
+                .andExpect(status().isOk());
+        assertEquals("CLOSED", incidentRepository.findById(ownedIncident.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void adminCanCreateTechnicianLoginAndTechnicianCanAuthenticate() throws Exception {
+        Technician rosterTechnician = technicianRepository.saveAndFlush(
+                new Technician(
+                        "Account Technician",
+                        "account-tech@example.test",
+                        "Network"
+                )
+        );
+
+        mockMvc.perform(auth(post("/api/technicians/{id}/account", rosterTechnician.getId()), owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"isolated-test-password\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(post("/api/technicians/{id}/account", rosterTechnician.getId()), admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"isolated-test-password\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.message").exists());
+
+        User technicianAccount = userRepository.findByEmail(rosterTechnician.getEmail()).orElseThrow();
+        assertEquals("Account Technician", technicianAccount.getName());
+        assertEquals(UserRole.TECHNICIAN, technicianAccount.getRole());
+        assertTrue(passwordEncoder.matches(
+                "isolated-test-password",
+                technicianAccount.getPassword()
+        ));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"account-tech@example.test","password":"isolated-test-password"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("TECHNICIAN"))
+                .andExpect(jsonPath("$.token").exists())
+                .andExpect(jsonPath("$.password").doesNotExist());
+
+        mockMvc.perform(auth(post("/api/technicians/{id}/account", rosterTechnician.getId()), admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"another-password\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void deletionIsLimitedToAdminsAndIncidentOwners() throws Exception {
         mockMvc.perform(auth(delete("/api/incidents/{id}", ownedIncident.getId()), owner))
                 .andExpect(status().isNoContent());
@@ -539,6 +708,9 @@ class BackendAuthorizationIntegrationTest {
     }
 
     private void clearRecords() {
+        notificationRepository.deleteAll();
+        commentRepository.deleteAll();
+        activityRepository.deleteAll();
         incidentRepository.deleteAll();
         technicianRepository.deleteAll();
         userRepository.deleteAll();
