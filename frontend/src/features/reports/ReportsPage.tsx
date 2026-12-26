@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, CheckCircle2, Clock3, Layers3 } from 'lucide-react'
 import api from '../../services/api'
+import { buildCsvDocument } from './csvExport'
 
 interface Incident {
   id: number
@@ -123,8 +124,7 @@ function ReportsPage() {
       incident.technician?.name || 'Unassigned',
       incident.updatedAt || '',
     ])
-    const escape = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
-    const csv = [header, ...rows].map((row) => row.map(escape).join(',')).join('\n')
+    const csv = buildCsvDocument(header, rows)
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a')
     anchor.href = url
