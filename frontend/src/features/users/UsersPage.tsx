@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import api from '../../services/api'
+import { getAuthenticatedEmail } from '../../services/auth'
 
 type UserRole = 'ADMIN' | 'USER' | 'TECHNICIAN'
 
@@ -28,9 +29,7 @@ function UsersPage() {
   const [actionMessage, setActionMessage] = useState('')
   const [actionError, setActionError] = useState('')
 
-  const currentEmail = (
-    sessionStorage.getItem('resolvex.email') || ''
-  ).toLowerCase()
+  const currentEmail = (getAuthenticatedEmail() || '').toLowerCase()
 
   const loadUsers = useCallback(async () => {
     const response = await api.get<User[]>('/users')

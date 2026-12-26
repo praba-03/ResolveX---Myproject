@@ -65,6 +65,8 @@ function IncidentDetailsPage() {
   const navigate = useNavigate()
   const role = getAuthenticatedRole()
   const isAdmin = role === 'ADMIN'
+  const canManageIncident = role === 'ADMIN' || role === 'USER'
+  const canUpdateStatus = role === 'ADMIN' || role === 'TECHNICIAN'
   const canAddInternalNote = role === 'ADMIN' || role === 'TECHNICIAN'
 
   const [incident, setIncident] = useState<Incident | null>(null)
@@ -353,14 +355,14 @@ function IncidentDetailsPage() {
             </h1>
           </div>
 
-          {!editing && (
-            <div className="flex flex-wrap gap-3">
+          {!editing && canManageIncident && (
+            <div className="flex shrink-0 flex-wrap gap-3">
               <button
                 onClick={() => {
                   setSaveError('')
                   setEditing(true)
                 }}
-                className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60]"
+                className="whitespace-nowrap rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60]"
               >
                 Edit Incident
               </button>
@@ -368,7 +370,7 @@ function IncidentDetailsPage() {
               <button
                 onClick={handleDelete}
                 disabled={deleting}
-                className="rounded-md border border-red-300 px-5 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                className="whitespace-nowrap rounded-md border border-red-300 px-5 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-50"
               >
                 {deleting ? 'Deleting...' : 'Delete Incident'}
               </button>
@@ -381,7 +383,7 @@ function IncidentDetailsPage() {
         <p role="alert" className="text-sm text-red-600">{saveError}</p>
       )}
 
-      {editing ? (
+      {editing && canManageIncident ? (
         <form onSubmit={handleSave} className="space-y-5 rounded-lg border border-slate-200 bg-white p-6">
           <h2 className="text-lg font-semibold text-slate-900">
             Edit Incident Details
@@ -570,39 +572,41 @@ function IncidentDetailsPage() {
             ) : null}
           </div>
 
-          <div className="border-t border-slate-200 pt-5">
-            <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">
-              Update Incident Status
-            </p>
-
-            {selectedStatus ? (
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <select
-                  value={selectedStatus}
-                  onChange={(event) => setSelectedStatus(event.target.value)}
-                  disabled={statusUpdating}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#142b4a]"
-                >
-                  <option value={selectedStatus}>
-                    {selectedStatus.replace('_', ' ')}
-                  </option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={handleStatusUpdate}
-                  disabled={statusUpdating}
-                  className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60] disabled:opacity-50"
-                >
-                  {statusUpdating ? 'Updating...' : 'Update Status'}
-                </button>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">
-                This incident has completed its status workflow.
+          {canUpdateStatus && (
+            <div className="border-t border-slate-200 pt-5">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+                Update Incident Status
               </p>
-            )}
-          </div>
+
+              {selectedStatus ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <select
+                    value={selectedStatus}
+                    onChange={(event) => setSelectedStatus(event.target.value)}
+                    disabled={statusUpdating}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#142b4a]"
+                  >
+                    <option value={selectedStatus}>
+                      {selectedStatus.replace('_', ' ')}
+                    </option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleStatusUpdate}
+                    disabled={statusUpdating}
+                    className="shrink-0 whitespace-nowrap rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60] disabled:opacity-50"
+                  >
+                    {statusUpdating ? 'Updating...' : 'Update Status'}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  This incident has completed its status workflow.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="border-t border-slate-200 pt-5">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Description</p>

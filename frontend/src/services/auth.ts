@@ -3,6 +3,7 @@ const TOKEN_KEY = 'resolvex.jwt'
 interface JwtPayload {
   exp?: number
   role?: string
+  sub?: string
 }
 
 export type UserRole = 'ADMIN' | 'USER' | 'TECHNICIAN'
@@ -62,6 +63,18 @@ export function getAuthenticatedRole(): UserRole | null {
     payload?.role === 'TECHNICIAN'
   ) {
     return payload.role
+  }
+
+  return null
+}
+
+export function getAuthenticatedEmail(): string | null {
+  const token = getStoredToken()
+  if (!token) return null
+
+  const payload = decodePayload(token)
+  if (typeof payload?.sub === 'string' && payload.sub.trim() !== '') {
+    return payload.sub.trim()
   }
 
   return null

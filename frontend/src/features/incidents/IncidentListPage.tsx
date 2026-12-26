@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../services/api'
+import { getAuthenticatedRole } from '../../services/auth'
 
 interface Incident {
   id: number
@@ -52,6 +53,9 @@ function PriorityBadge({ priority }: { priority: string }) {
 }
 
 function IncidentListPage() {
+  const role = getAuthenticatedRole()
+  const canCreateIncident = role === 'ADMIN' || role === 'USER'
+
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -91,12 +95,14 @@ function IncidentListPage() {
           </p>
         </div>
 
-        <Link
-          to="/incidents/new"
-          className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60]"
-        >
-          + Create Incident
-        </Link>
+        {canCreateIncident && (
+          <Link
+            to="/incidents/new"
+            className="rounded-md bg-[#142b4a] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1d3b60]"
+          >
+            + Create Incident
+          </Link>
+        )}
       </div>
 
       <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">

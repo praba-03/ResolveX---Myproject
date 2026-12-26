@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useNavigate } from 'react-router-dom'
-import { Bell, CheckCheck } from 'lucide-react'
+import { Bell, CheckCheck, Menu } from 'lucide-react'
 import Sidebar from '../Sidebar'
 import api from '../../services/api'
 import { clearStoredToken, getAuthenticatedRole } from '../../services/auth'
@@ -23,6 +23,7 @@ function MainLayout() {
   const navigate = useNavigate()
   const [unreadCount, setUnreadCount] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [recent, setRecent] = useState<NotificationItem[]>([])
   const [loadingRecent, setLoadingRecent] = useState(false)
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -57,8 +58,17 @@ function MainLayout() {
         setMenuOpen(false)
       }
     }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [menuOpen])
 
   const toggleNotifications = () => {
@@ -108,15 +118,25 @@ function MainLayout() {
 
   return (
     <div className="flex min-h-screen bg-slate-50">
-      <Sidebar />
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="min-w-0 flex-1">
-        <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-8">
-          <h2 className="text-sm font-medium text-slate-500">
-            IT Service Management
-          </h2>
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              aria-label="Open navigation menu"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-md border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
+            >
+              <Menu size={18} />
+            </button>
+            <h2 className="hidden truncate text-sm font-medium text-slate-500 sm:block">
+              IT Service Management
+            </h2>
+          </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
             <div className="relative" ref={popoverRef}>
               <button
                 type="button"
@@ -133,7 +153,7 @@ function MainLayout() {
               </button>
 
               {menuOpen && (
-                <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg sm:w-96">
+                <div className="fixed inset-x-3 top-16 z-40 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                     <span className="text-sm font-semibold text-slate-900">Notifications</span>
                     <button
@@ -214,7 +234,7 @@ function MainLayout() {
           </div>
         </header>
 
-        <main className="p-8">
+        <main className="p-4 sm:p-8">
           <Outlet />
         </main>
       </div>
